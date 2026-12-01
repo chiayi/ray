@@ -73,7 +73,11 @@ from ray._private.ray_logging import (
     stderr_deduplicator,
     stdout_deduplicator,
 )
-from ray._private.ray_logging.logging_config import LoggingConfig
+from ray._private.ray_logging.logging_config import (
+    LoggingConfig,
+    notify_session_ready,
+    reset_logging_config,
+)
 from ray._private.resource_isolation_config import ResourceIsolationConfig
 from ray._private.runtime_env.constants import RAY_JOB_CONFIG_JSON_ENV_VAR
 from ray._private.runtime_env.py_modules import upload_py_modules_if_needed
@@ -1647,10 +1651,15 @@ def init(
         logging.getLogger("ray").handlers.clear()
 
     # Configure the logging settings for the driver process.
-    if logging_config or ray_constants.RAY_LOGGING_CONFIG_ENCODING:
-        logging_config = logging_config or LoggingConfig(
-            encoding=ray_constants.RAY_LOGGING_CONFIG_ENCODING
-        )
+    # Read the env var dynamically so setting it after `import ray` or via a job
+    # runtime_env works, and respect `configure_logging=False` (e.g. internal
+    # dashboard connections) unless `logging_config` was passed explicitly.
+    env_logging_encoding = (
+        os.environ.get("RAY_LOGGING_CONFIG_ENCODING")
+        or ray_constants.RAY_LOGGING_CONFIG_ENCODING
+    )
+    if logging_config or (configure_logging and env_logging_encoding):
+        logging_config = logging_config or LoggingConfig(encoding=env_logging_encoding)
         logging_config._apply()
 
     # Parse the hidden options
@@ -2058,6 +2067,8 @@ def init(
         job_config=job_config,
         entrypoint=ray._private.utils.get_entrypoint_name(),
     )
+    if logging_config is not None:
+        notify_session_ready()
     if job_config and job_config.code_search_path:
         global_worker.set_load_code_from_local(True)
     else:
@@ -2172,6 +2183,7 @@ def shutdown(*, wait_for_processes: bool = False, _exiting_interpreter: bool = F
     global_worker.set_mode(None)
     global_worker.set_cached_job_id(None)
     services.find_gcs_addresses.cache_clear()
+    reset_logging_config()
 
 
 atexit.register(shutdown, _exiting_interpreter=True)
@@ -2206,10 +2218,15 @@ def _should_ignore_worker_log_prefix(worker) -> bool:
     output would otherwise be broken by the prefix), or the user explicitly
     opted out via RAY_DISABLE_WORKER_LOG_PREFIX.
     """
-    return (
-        worker.job_logging_config is not None
-        or ray_constants.RAY_DISABLE_WORKER_LOG_PREFIX
-    )
+    jlc = worker.job_logging_config
+    if jlc is not None:
+        # In JSONL mode (default for encoding="JSON"), worker stderr contains
+        # human-readable plain text rather than machine-parsed JSON lines, so
+        # preserve the "(name pid=...)" prefix on forwarded driver output.
+        if jlc.encoding == "JSON" and not jlc._uses_stderr_json():
+            return ray_constants.RAY_DISABLE_WORKER_LOG_PREFIX
+        return True
+    return ray_constants.RAY_DISABLE_WORKER_LOG_PREFIX
 
 
 def print_to_stdstream(data, ignore_prefix: bool):

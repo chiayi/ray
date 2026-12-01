@@ -6,6 +6,7 @@ from typing import Optional, Union
 import ray
 from ray._common.filters import CoreContextFilter
 from ray._common.formatters import JSONFormatter
+from ray._common.logging_identity import get_process_log_identifier
 from ray._private.log import PlainRayHandler
 from ray.train.v2._internal.execution.context import TrainContext, TrainRunContext
 from ray.train.v2._internal.util import get_module_name
@@ -143,8 +144,9 @@ class LoggingManager:
     ) -> dict:
         """Return the base logging configuration dictionary."""
         log_level = LoggingManager._resolve_log_level(context)
-        # Using Ray worker ID as the file identifier where logs are written to.
-        file_identifier = ray.get_runtime_context().get_worker_id()
+        # Use a version-safe process identifier (worker_id on Ray 2.x; falls back
+        # to actor_id or pid when worker_id is unavailable, e.g. on Ray 3.0).
+        file_identifier = get_process_log_identifier()
         # Return the base logging configuration as a Python dictionary.
         return {
             "version": 1,

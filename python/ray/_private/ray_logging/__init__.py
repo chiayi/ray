@@ -26,12 +26,18 @@ def setup_logger(
     logging_format: str,
 ):
     """Setup default logging for ray."""
+    from ray._private.log import PlainRayHandler
+
     logger = logging.getLogger("ray")
     if logging_format:
-        # Overwrite the formatters for all default handlers.
+        # Overwrite the formatters only for Ray's default handler, leaving
+        # user-attached handlers untouched.
         formatter = logging.Formatter(logging_format)
         for handler in logger.handlers:
-            handler.setFormatter(formatter)
+            if getattr(handler, "_ray_default_handler", False) or isinstance(
+                handler, PlainRayHandler
+            ):
+                handler.setFormatter(formatter)
     if isinstance(logging_level, str):
         logging_level = logging.getLevelName(logging_level.upper())
     logger.setLevel(logging_level)
@@ -376,4 +382,9 @@ stdout_deduplicator = LogDeduplicator(
 )
 stderr_deduplicator = LogDeduplicator(
     RAY_DEDUP_LOGS_AGG_WINDOW_S, RAY_DEDUP_LOGS_ALLOW_REGEX, RAY_DEDUP_LOGS_SKIP_REGEX
+)
+
+from ray._private.ray_logging.structured_handler import (  # noqa: E402,F401
+    StructuredJSONLHandler,
+    resolve_structured_log_path,
 )

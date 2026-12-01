@@ -101,6 +101,7 @@ def generate_logging_config():
         )
 
         default_handler = PlainRayHandler()
+        default_handler._ray_default_handler = True
         default_handler.setFormatter(plain_formatter)
 
         ray_logger = logging.getLogger("ray")

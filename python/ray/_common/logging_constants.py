@@ -61,3 +61,19 @@ class LogKey(str, Enum):
 
     # Ray logging context
     TIMESTAMP_NS = "timestamp_ns"
+
+
+RAY_CORE_CONTEXT_KEYS = frozenset(
+    {
+        LogKey.JOB_ID.value,
+        LogKey.WORKER_ID.value,
+        LogKey.NODE_ID.value,
+        LogKey.ACTOR_ID.value,
+        LogKey.TASK_ID.value,
+        LogKey.ACTOR_NAME.value,
+        LogKey.TASK_NAME.value,
+        LogKey.TASK_FUNCTION_NAME.value,
+    }
+)
+
+RESERVED_LOG_KEYS = frozenset(key.value for key in LogKey)

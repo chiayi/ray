@@ -70,6 +70,8 @@ class AbstractFormatter(logging.Formatter, ABC):
                 if not record.exc_text:
                     record.exc_text = self.formatException(record.exc_info)
                 record_format_attrs[LogKey.EXC_TEXT.value] = record.exc_text
+            elif record.exc_text:
+                record_format_attrs[LogKey.EXC_TEXT.value] = record.exc_text
 
         # Add the user specified additional standard attributes.
         for key in self._additional_log_standard_attrs:
@@ -77,16 +79,27 @@ class AbstractFormatter(logging.Formatter, ABC):
                 record_format_attrs, key, getattr(record, key, None)
             )
 
+        protected_keys = set(record_format_attrs.keys()) | {
+            LogKey.TIMESTAMP_NS.value,
+        }
+
         for key, value in record.__dict__.items():
-            # Both Ray and user-provided context are stored in `record_format`.
-            if key not in LOGRECORD_STANDARD_ATTRS:
-                _append_flatten_attributes(record_format_attrs, key, value)
+            # Skip standard attributes, the internal timestamp key (handled below),
+            # and any already-populated reserved schema keys so custom `extra` fields
+            # cannot overwrite them.
+            if (
+                key in LOGRECORD_STANDARD_ATTRS
+                or key == INTERNAL_TIMESTAMP_LOG_KEY
+                or key in protected_keys
+            ):
+                continue
+            _append_flatten_attributes(record_format_attrs, key, value)
 
         # Format the internal timestamp to the standardized `timestamp_ns` key.
-        if INTERNAL_TIMESTAMP_LOG_KEY in record_format_attrs:
-            record_format_attrs[LogKey.TIMESTAMP_NS.value] = record_format_attrs.pop(
+        if INTERNAL_TIMESTAMP_LOG_KEY in record.__dict__:
+            record_format_attrs[LogKey.TIMESTAMP_NS.value] = record.__dict__[
                 INTERNAL_TIMESTAMP_LOG_KEY
-            )
+            ]
 
         return record_format_attrs
 
@@ -100,7 +113,7 @@ class JSONFormatter(AbstractFormatter):
         record_format_attrs = self.generate_record_format_attrs(
             record, exclude_default_standard_attrs=False
         )
-        return json.dumps(record_format_attrs)
+        return json.dumps(record_format_attrs, default=str)
 
 
 class TextFormatter(AbstractFormatter):
